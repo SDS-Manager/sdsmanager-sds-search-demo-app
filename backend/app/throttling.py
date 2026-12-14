@@ -118,6 +118,19 @@ def key_digest(api_key: str) -> str:
     return hashlib.sha256(api_key.encode()).hexdigest()
 
 
+def observe_invalid_add_token() -> None:
+    """Count malformed add tokens rejected before upstream authentication."""
+    try:
+        day = int(time.time() // 86400)
+        count = limiter.limiter.storage.incr(
+            f"inv-mgr:invalid-add-token:{day}", 86400
+        )
+        if count == settings.INV_MGR_INVALID_ADD_TOKEN_ALERT_THRESHOLD:
+            logger.warning("INV MGR API: %s invalid by-sds-id tokens today", count)
+    except Exception:
+        logger.warning("INV MGR API: invalid-token counter unavailable")
+
+
 def give_back(storage, key: str, item: RateLimitItem) -> None:
     """Takes one off a counter. The Redis store has no `decr`, so this is
     `incr` by -1. If the window ran out meanwhile the counter starts again

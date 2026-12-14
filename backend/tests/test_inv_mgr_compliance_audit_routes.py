@@ -1083,7 +1083,7 @@ class ComplianceAuditOpenAPITest(ComplianceAuditTestCase):
                 "compliance:read",
                 (
                     "two users of one company can see different hits",
-                    "Archived products are not included",
+                    "includeArchived=true",
                     "no separate numeric limit",
                     "region or country",
                     "first page",
@@ -1140,6 +1140,7 @@ class ComplianceAuditOpenAPITest(ComplianceAuditTestCase):
                 "locationId": ("query", "integer"),
                 "listId": ("query", "integer"),
                 "privateListId": ("query", "integer"),
+                "includeArchived": ("query", "boolean"),
                 "cursor": ("query", "string"),
                 "limit": ("query", "integer"),
             },

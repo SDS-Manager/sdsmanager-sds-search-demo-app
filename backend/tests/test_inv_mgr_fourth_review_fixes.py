@@ -16,7 +16,9 @@
 sdsadmin is an httpx MockTransport, as in test_inv_mgr_routes.
 """
 
+import asyncio
 import json
+import unittest
 from unittest import mock
 
 # isort: off
@@ -34,7 +36,7 @@ from pydantic import ValidationError  # noqa: E402
 from app.api import inv_mgr  # noqa: E402
 from app.core.config import Settings, settings  # noqa: E402
 from app.exceptions.inv_mgr import error_from_upstream  # noqa: E402
-from app.main import app  # noqa: E402
+from app.main import InvMgrLargeRequestLimit, app  # noqa: E402
 from app.schemas.inv_mgr import (  # noqa: E402
     OpaqueSdsId,
     ProductListUploadRowSchema,
@@ -656,3 +658,42 @@ class UpstreamShapeTest(FixTestCase):
 
                 self.assertEqual(response.status_code, 429)
                 self.assertEqual(response.headers.get("Retry-After"), expected)
+
+
+class LargeRequestLimitTest(unittest.IsolatedAsyncioTestCase):
+    async def test_simultaneous_large_requests_hold_slots_until_response_finishes(self):
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        calls = []
+
+        async def upstream(scope, receive, send):
+            calls.append(scope["path"])
+            if len(calls) == 2:
+                entered.set()
+            await release.wait()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def call(middleware, path):
+            messages = []
+            async def receive():
+                return {"type": "http.disconnect"}
+            async def send(message):
+                messages.append(message)
+            await middleware({"type": "http", "method": "POST", "path": path}, receive, send)
+            return messages[0]
+
+        with mock.patch.object(settings, "INV_MGR_LARGE_REQUESTS_PER_PROCESS", 2):
+            middleware = InvMgrLargeRequestLimit(upstream)
+        first = asyncio.create_task(call(middleware, "/inv-mgr/v1/products/sds"))
+        second = asyncio.create_task(call(middleware, "/inv-mgr/v1/product-lists"))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            busy = await call(middleware, "/inv-mgr/v1/products/by-pdf/")
+            self.assertEqual(busy["status"], 503)
+            self.assertIn((b"retry-after", b"1"), busy["headers"])
+            self.assertEqual(len(calls), 2)
+        finally:
+            release.set()
+            await asyncio.gather(first, second)
+        self.assertEqual((await call(middleware, "/inv-mgr/v1/products/by-pdf"))["status"], 200)

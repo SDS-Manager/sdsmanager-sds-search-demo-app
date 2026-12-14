@@ -2,7 +2,7 @@ from typing import List
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
-from pydantic import BaseSettings, validator
+from pydantic import BaseSettings, PositiveInt, validator
 
 # Load environment variables from .env file
 load_dotenv()
@@ -40,8 +40,10 @@ class Settings(BaseSettings):
     # other value stops the app at start.
     PUBLIC_BASE_URL: str = ""
     # INV MGR API: largest JSON body the gateway reads (POST
-    # /products/sds); 200 ids need under 5 KB. Over it: 400.
+    # /products/sds). Over it: 400.
     INV_MGR_MAX_JSON_BODY_BYTES: int = 65536
+    INV_MGR_LARGE_REQUESTS_PER_PROCESS: PositiveInt = 2
+    INV_MGR_INVALID_ADD_TOKEN_ALERT_THRESHOLD: PositiveInt = 30
     # INV MGR API: largest PDF POST /products/by-pdf takes. Default =
     # sdsadmin's SDS_DOWNLOAD_MAX_BYTES (25 MB, inventory/utils.py), the
     # limit sdsadmin applies to the same file. The whole multipart body

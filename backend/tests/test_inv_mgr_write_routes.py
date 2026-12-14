@@ -969,13 +969,7 @@ class WriteOpenAPITest(WriteRouteTestCase):
             return paths[path][method]["description"]
 
         patch = text("/inv-mgr/v1/products/{id}", "patch")
-        for phrase in (
-            "read-only",
-            "own private SDS",
-            "shared database",
-            "shared_sds",
-        ):
-            self.assertIn(phrase, patch)
+        self.assertIn("customer’s library product", patch)
         self.assertIn("201", text("/inv-mgr/v1/products/{id}/copy", "post"))
         for path in ("copy", "restore"):
             self.assertIn(
