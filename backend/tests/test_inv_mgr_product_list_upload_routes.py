@@ -975,8 +975,8 @@ class OpenAPITest(UploadTestCase):
         for code in ("LIMIT_TOO_HIGH", "details.max", "details.row", "html"):
             self.assertIn(code, operation["responses"]["400"]["description"])
         conflicts = operation["responses"]["409"]["description"]
+        self.assertNotIn("PLAN_LIMIT_REACHED", conflicts)
         for code in (
-            "PLAN_LIMIT_REACHED",
             "PRODUCT_LIST_IN_PROGRESS",
             "details.productListId",
         ):

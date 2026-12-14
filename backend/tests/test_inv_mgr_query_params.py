@@ -78,6 +78,7 @@ GET_ROUTES = {
     "/inv-mgr/v1/restricted-list-hits": (
         "restricted-list-hits",
         {
+            "includeArchived": "true",
             "locationId": "12",
             "listId": "7",
             "privateListId": "3",
@@ -99,6 +100,7 @@ GET_ROUTES = {
     "/inv-mgr/v1/risk-assessments": (
         "risk-assessments",
         {
+            "status": "draft",
             "locationId": "12",
             "productId": "5501",
             "cursor": "c1",
@@ -109,6 +111,7 @@ GET_ROUTES = {
     "/inv-mgr/v1/substitutions": (
         "substitutions",
         {
+            "status": "consult",
             "locationId": "12",
             "productId": "5501",
             "cursor": "c1",

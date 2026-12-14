@@ -1,4 +1,5 @@
 import logging
+from threading import BoundedSemaphore
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -76,7 +77,39 @@ app.state.limiter = limiter
 # changes; the INV MGR API's own errors.
 register_inv_mgr_exception_handlers(app)
 
-# /inv-mgr/ only: a trailing slash is served, never redirected.
+
+class InvMgrLargeRequestLimit:
+    """Reserve a slot through the final ASGI response send."""
+    paths = {
+        "/inv-mgr/v1/products/sds",
+        "/inv-mgr/v1/products/by-pdf",
+        "/inv-mgr/v1/product-lists",
+    }
+
+    def __init__(self, app):
+        self.app = app
+        self.slots = BoundedSemaphore(settings.INV_MGR_LARGE_REQUESTS_PER_PROCESS)
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope["type"] != "http"
+            or scope["method"] != "POST"
+            or scope["path"].rstrip("/") not in self.paths
+        ):
+            return await self.app(scope, receive, send)
+        if not self.slots.acquire(blocking=False):
+            busy = JSONResponse(
+                {"message": "UNAVAILABLE", "details": {}}, status_code=503,
+                headers={"Retry-After": "1"},
+            )
+            return await busy(scope, receive, send)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.slots.release()
+
+
+app.add_middleware(InvMgrLargeRequestLimit)
 app.add_middleware(InvMgrTrailingSlashMiddleware)
 app.add_middleware(
     CORSMiddleware,

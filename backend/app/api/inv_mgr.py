@@ -74,6 +74,7 @@ from app.schemas.inv_mgr import (
     LocationUpdateBodySchema,
     MeSchema,
     NewerSdsBodySchema,
+    UseNewerSdsBodySchema,
     ProductBySdsIdBodySchema,
     ProductByUrlBodySchema,
     ProductListItemSchema,
@@ -99,7 +100,7 @@ from app.schemas.inv_mgr import (
     UploadStatusSchema,
     public_audit_changes,
 )
-from app.throttling import INV_MGR_PATH_PREFIX, limiter
+from app.throttling import INV_MGR_PATH_PREFIX, limiter, observe_invalid_add_token
 
 logger = logging.getLogger(__name__)
 
@@ -479,7 +480,7 @@ def _public_download_link(link: object, base_url: str) -> str | None:
     "/products/sds",
     summary="SDS documents of library products",
     description=(
-        "The SDS document of each library product id in `ids`, at most 200 "
+        "The SDS document of each library product id in `ids`, by default at most 10 "
         "ids per call, as an array in request order (repeats dropped). An "
         "archived product is returned. If any id is not a product the key's "
         "user can read, the answer is 404 `ID_NOT_FOUND` with those ids in "
@@ -496,7 +497,7 @@ def _public_download_link(link: object, base_url: str) -> str | None:
         400: {
             "model": InvMgrErrorSchema,
             "description": (
-                "`IDS_MISSING` (no ids), `LIMIT_TOO_HIGH` (more than 200; "
+                "`IDS_MISSING` (no ids), `LIMIT_TOO_HIGH` (above the batch limit; "
                 "`details.field`, `details.max`) or `INVALID_REQUEST` "
                 "(`details.field`: `ids`, a field other than `ids`, or "
                 "`body` when the body is over 64 KB). The body must be a "
@@ -861,12 +862,7 @@ async def update_location(
         "the `GET /products` item shape. Scope `product:write`, and the "
         "key's user must be allowed to edit SDSs in the product's "
         'location. `""` clears a field (not `productName`).\n\n'
-        "`ean` and `upc` are writable only when the product's SDS is the "
-        "company's own private SDS. On an SDS from the shared database "
-        "they are read-only: sending either is 400 `INVALID_REQUEST` with "
-        "`details.field` = `ean` (or `upc` when only that was sent) and "
-        "`details.reason` = `shared_sds`, and nothing is changed, not even "
-        "the other fields sent.\n\n"
+        "EAN and UPC are saved on the customer’s library product. "
         "`chemicalNameSynonyms` and "
         "`externalSystemUrl` are saved but not in the item shape. Values "
         "equal to the current ones answer 200 and change nothing. When the "
@@ -876,11 +872,7 @@ async def update_location(
     response_model=ProductListItemSchema,
     responses={
         **INV_MGR_ERROR_RESPONSES,
-        400: _error(
-            WRITE_BAD_REQUEST + " An empty body is `body`. `ean` / `upc` "
-            "on a product whose SDS is shared: `details.reason` "
-            "`shared_sds`."
-        ),
+        400: _error(WRITE_BAD_REQUEST + " An empty body is `body`."),
         **NOT_FOUND_RESPONSE,
         **_conflict_response(PRODUCT_ARCHIVED),
     },
@@ -1234,7 +1226,11 @@ async def add_product_by_sds_id(
 ):
     body = _write_body(await _read_body(request), ProductBySdsIdBodySchema)
     token, location_id = body["sds_id"], body["location_id"]
-    sds_id = _upstream_sds_id(token, "sdsId")
+    try:
+        sds_id = _upstream_sds_id(token, "sdsId")
+    except InvMgrAPIError:
+        observe_invalid_add_token()
+        raise
     return await _write_with_ids(
         response,
         client,
@@ -1254,11 +1250,9 @@ async def add_product_by_sds_id(
         "**new `id`**: the old product is archived (`GET /products` with "
         "`includeArchived=true` still lists it). If the location already "
         "holds an active product with the newer SDS, that one is the "
-        "answer. The product's edited name, attachments and labels are "
-        "not copied. When the product is on the company's own private SDS "
-        "and the newer SDS is a shared one, `ean` and `upc` are not "
-        "copied either (null on the answer): they stay on the archived "
-        "product. Not counted on the add quota. An archived product "
+        "answer. Choose whether to carry edited names, attachments, info messages "
+        "and labels. Use `applyToAllLocations` to upgrade eligible copies in "
+        "locations you administer. An archived product "
         "is 409 `PRODUCT_ARCHIVED`.\n\n" + NEWER_RULES
     ),
     response_model=ProductListItemSchema,
@@ -1271,7 +1265,7 @@ async def add_product_by_sds_id(
         ),
     },
     openapi_extra=_body_doc(
-        NewerSdsBodySchema, {"newerSdsId": EXAMPLE_SDS_ID}
+        UseNewerSdsBodySchema, {"newerSdsId": EXAMPLE_SDS_ID}
     ),
 )
 @limiter.limit("5/minute")
@@ -1282,13 +1276,13 @@ async def use_newer_sds(
     client: InvMgrAPIClient = inv_mgr_client_dependency,
 ):
     pk = _path_id(product_id)
-    body = _write_body(await _read_body(request), NewerSdsBodySchema)
+    body = _write_body(await _read_body(request), UseNewerSdsBodySchema)
     newer_sds_id = _upstream_sds_id(body["newer_sds_id"], "newerSdsId")
     return await _write_with_ids(
         response,
         client,
         f"products/{pk}/use-newer-sds/",
-        {"newer_sds_id": newer_sds_id},
+        {**body, "newer_sds_id": newer_sds_id},
         OK,
         # The SDS id as the client's own token, as on by-sds-id: an SDS
         # integer equal to the product id is dropped, never echoed.
@@ -1356,8 +1350,7 @@ UPLOAD_ID = re.compile(
 UPLOAD_FILENAME = "SDS.pdf"
 
 UPLOAD_RULES = (
-    "Scope `product:write`. The key's user must be Owner, Admin or Admin "
-    "with approval in the location and allowed to add SDSs there in the "
+    "Scope `product:write`. The user needs permission to add SDSs in the location, as in the "
     "Inventory Manager app (else 403 `FORBIDDEN`). A location the user "
     "cannot see is 404 `ID_NOT_FOUND`.\n\n"
     "**Asynchronous.** The answer is 202 with an upload status "
@@ -1368,11 +1361,9 @@ UPLOAD_RULES = (
     "change, then that call is 404.\n\n"
     "**Quota.** A new SDS counts on the company's 30-day add quota, "
     "shared with the MCP API; an SDS the company's library already "
-    "holds does not count. When the quota or the plan is full the add is "
-    "refused up front (409 `QUOTA_EXCEEDED` with `details.resetsAt`, or "
-    "409 `PLAN_LIMIT_REACHED`); if it fills while the PDF is extracted, "
-    "the upload ends `failed` with `reason` `quota_exceeded` or "
-    "`plan_limit_reached`.\n\n"
+    "holds does not count. The 30-day cap can return 409 `QUOTA_EXCEEDED`. "
+    "When the plan is full, the booklet is retained and the upload reports "
+    "`plan_limit_reached`. Raise the plan limit and retry from Import status.\n\n"
     "**Repeats.** There is no idempotency key: a retried upload is a new "
     "upload with a new `uploadId`. It ends `succeeded` with "
     "`alreadyInLocation: true` and the existing product, and is not "
@@ -1389,8 +1380,7 @@ UPLOAD_RULES = (
 UPLOAD_CONFLICTS = _error(
     "`QUOTA_EXCEEDED`: the 30-day add quota shared with the MCP API is "
     "used up; `details.resetsAt` is when the next add is possible (ISO "
-    "8601 UTC), or null when the quota is 0. `PLAN_LIMIT_REACHED`: no "
-    "free slot in the plan. Nothing was fetched or stored."
+    "8601 UTC), or null when the quota is 0."
 )
 UPLOAD_STATUS_DOC = (
     "The upload status: `uploadId` to poll, `status: processing`, "
@@ -1414,8 +1404,8 @@ def _upload_bad_request(fields: str, reasons: str) -> dict:
         "(up to 100 seconds); the gateway never opens it. Only http and "
         "https URLs of public addresses are fetched (else 400, "
         "`details.reason` `url_not_allowed`). A site that does not answer "
-        "in time is 504 `UPSTREAM_TIMEOUT`: nothing was added, retry "
-        "later. Any other failed fetch is 400 with `details.reason` "
+        "in time can result in 504 `UPSTREAM_TIMEOUT`. The upload outcome "
+        "is unknown after dispatch. Check upload history before resubmitting. Any other failed fetch is 400 with `details.reason` "
         "`fetch_failed`.\n\n" + UPLOAD_RULES
     ),
     status_code=status.HTTP_202_ACCEPTED,
@@ -1434,7 +1424,7 @@ def _upload_bad_request(fields: str, reasons: str) -> dict:
         409: UPLOAD_CONFLICTS,
         504: _error(
             f"`{UPSTREAM_TIMEOUT}`: the URL did not answer in time. "
-            "Nothing was added; retry later."
+            "The outcome is unknown. Check upload history before resubmitting."
         ),
     },
     openapi_extra=_body_doc(
@@ -1459,6 +1449,7 @@ async def add_product_by_url(
             "products/by-url/",
             json={"url": body["url"], "location_id": location_id},
             timeout=settings.INV_MGR_BY_URL_TIMEOUT,
+            repeatable=False,
             success=ACCEPTED,
         )
     except InvMgrAPIError as error:
@@ -2169,8 +2160,8 @@ async def _filtered_get(
         "(`list.isPrivate` true). The selection is per user, so two users "
         "of one company can see different hits. A list the user does not "
         "follow gives no hit.\n\n"
-        "Archived products are not included, nor products waiting for "
-        "approval. `details` is the list's own text about the substance, "
+        "Use `includeArchived=true` to include archived products. Products waiting for "
+        "approval are excluded. `details` is the list's own text about the substance, "
         "or null; there is no separate numeric limit value. Sorted by "
         "product id, then the hits of each product in a fixed order. "
         "`totalCount` is counted when the first page is read and repeated "
@@ -2184,6 +2175,7 @@ async def _filtered_get(
 @limiter.limit("5/minute")
 async def restricted_list_hits(
     request: Request,
+    include_archived: QueryBool | None = Query(None, alias="includeArchived"),
     location_id: QueryInt
     | None = Query(
         None,
@@ -2219,6 +2211,7 @@ async def restricted_list_hits(
         client,
         "restricted-list-hits/",
         {
+            "include_archived": include_archived,
             "location_id": location_id,
             "list_id": list_id,
             "private_list_id": private_list_id,
@@ -2440,6 +2433,7 @@ FEATURE_FILTER = (
 @limiter.limit("5/minute")
 async def risk_assessments(
     request: Request,
+    status_filter: str | None = Query(None, alias="status"),
     location_id: QueryInt
     | None = Query(
         None,
@@ -2467,6 +2461,7 @@ async def risk_assessments(
         "risk-assessments/",
         RiskAssessmentSchema,
         {
+            "status": status_filter,
             "location_id": location_id,
             "product_id": product_id,
             "cursor": cursor,
@@ -2519,6 +2514,7 @@ async def risk_assessment(
 @limiter.limit("5/minute")
 async def substitutions(
     request: Request,
+    status_filter: str | None = Query(None, alias="status"),
     location_id: QueryInt
     | None = Query(
         None,
@@ -2545,6 +2541,7 @@ async def substitutions(
         "substitutions/",
         SubstitutionSchema,
         {
+            "status": status_filter,
             "location_id": location_id,
             "product_id": product_id,
             "cursor": cursor,
@@ -2662,8 +2659,7 @@ PRODUCT_LIST_TIMEOUT = (
     "newest lists, by `name` and `createdAt`) before sending it again."
 )
 PRODUCT_LIST_UPLOAD_CONFLICTS = _error(
-    "`PLAN_LIMIT_REACHED`: the plan has fewer free slots than the rows "
-    "sent. `PRODUCT_LIST_IN_PROGRESS`: an earlier upload of the company is "
+    "`PRODUCT_LIST_IN_PROGRESS`: an earlier upload of the company is "
     "still being processed; `details.productListId` is its id (follow it "
     "with `GET /product-lists/{id}`), or null when another call is still "
     "storing its list. Send the list again when that upload has finished. "
@@ -2689,9 +2685,8 @@ PRODUCT_LIST_UPLOAD_CONFLICTS = _error(
         "When the add quota or the plan's SDS limit is reached, the run "
         "stops: `stoppedReason` (`quota_exceeded` or `plan_limit_reached`) "
         "and `stoppedAtRow` (0-based index into the `rows` sent) say why "
-        "and where. That row and the later ones stay open SDS requests and "
-        "can be matched later (`POST /sds-requests/{id}/match`). This is "
-        "not an error on the upload.\n\n"
+        "and where. The remaining rows can be retried from Import status "
+        "once capacity is available.\n\n"
         "One upload at a time per company: while an earlier upload made "
         "through this API is still being processed (`status` "
         "`in_progress`), a new one is refused with 409 "
@@ -2702,7 +2697,7 @@ PRODUCT_LIST_UPLOAD_CONFLICTS = _error(
         "location are skipped. Rows that repeat product, supplier and code "
         "are merged. " + PRODUCT_LIST_TIMEOUT + "\n\n"
         "`ean` and `upc` cannot be set here (unknown fields, 400): set them "
-        "with `PATCH /products/{id}` on your own SDS. The text may not "
+        "with `PATCH /products/{id}` on the library product. The text may not "
         "contain `<` or `>` (400 `INVALID_REQUEST`, `details.reason` "
         "`html`). One call takes at most as many rows as the plan's SDS "
         "limit (at most 30,000 rows for a plan without an SDS limit); a "
@@ -2715,9 +2710,8 @@ PRODUCT_LIST_UPLOAD_CONFLICTS = _error(
         'list" right, and be allowed to add SDSs in the location in the '
         "Inventory Manager app (else 403 `FORBIDDEN`). A location the user "
         "cannot see is 404 `ID_NOT_FOUND` with `locationId` in "
-        "`details.ids`. When the plan has fewer free slots than the rows "
-        "sent, the answer is 409 `PLAN_LIMIT_REACHED` and nothing is "
-        "stored.\n\n" + HEAVY_LIMIT
+        "`details.ids`. Capacity is checked per row. Raise the plan limit and retry "
+        "the failed rows from Import status.\n\n" + HEAVY_LIMIT
     ),
     status_code=status.HTTP_202_ACCEPTED,
     response_model=ProductListSchema,

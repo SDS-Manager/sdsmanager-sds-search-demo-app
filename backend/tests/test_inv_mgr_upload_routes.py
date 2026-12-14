@@ -1089,7 +1089,7 @@ class UploadOpenAPITest(UploadRouteTestCase):
                     "not counted again",
                     "25 MB",
                     "200 pages",
-                    "Admin",
+                    "permission to add SDSs",
                     "heavy route",
                 ):
                     self.assertIn(phrase, text)
@@ -1647,6 +1647,7 @@ class ByUrlTimeoutTest(UploadRouteTestCase):
             (httpx.ConnectTimeout("down"), 503, "UNAVAILABLE"),
             (httpx.PoolTimeout("busy"), 503, "UNAVAILABLE"),
             (httpx.WriteTimeout("stuck"), 503, "UNAVAILABLE"),
+            (httpx.ReadError("closed after send"), 504, "UPSTREAM_TIMEOUT"),
             (httpx.ConnectError("refused"), 503, "UNAVAILABLE"),
         ):
             with self.subTest(failure=type(failure).__name__):

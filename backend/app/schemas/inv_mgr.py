@@ -423,7 +423,7 @@ PRODUCTS_EXAMPLE = {
 class ProductSdsBodySchema(BaseModel):
     ids: list[int] = Field(
         ...,
-        description="Library product ids, at most 200.",
+        description="Library product ids, at most 10 by default.",
         example=[5501, 5502],
     )
 
@@ -477,10 +477,7 @@ class ProductUpdateBodySchema(InvMgrBodySchema):
     )
     ean: StrictStr | None = Field(
         None,
-        description=(
-            "Only when the product's SDS is the company's own private SDS; "
-            "else 400 `INVALID_REQUEST`, `details.reason` `shared_sds`."
-        ),
+        description="EAN on the customer’s library product.",
         example="7340165034308",
     )
     upc: StrictStr | None = Field(None, description="As `ean`.", example="")
@@ -516,6 +513,14 @@ class NewerSdsBodySchema(InvMgrBodySchema):
         ),
         example=EXAMPLE_SDS_ID,
     )
+
+
+class UseNewerSdsBodySchema(NewerSdsBodySchema):
+    apply_to_all_locations: StrictBool = False
+    copy_attachments_list: StrictBool = False
+    copy_edited_info: StrictBool = False
+    copy_info_message: StrictBool = False
+    copy_nfpa_and_hmis_value: StrictBool = False
 
 
 # sdsadmin's limit on `url` (MCP's `sds_url`, upload_views.URL_MAX_LENGTH),
@@ -821,7 +826,7 @@ SDS_REQUEST_STATUS_DOC = (
     "`pending`, `available_on_date`, `sds_not_available`, "
     "`confirmed_on_location`, `reported_as_mismatch`, `needs_review`, "
     "`processing_image`, `ready_to_find_sds`, `failed_to_process_image`, "
-    "`sds_binder`, `approval_rejected`, `close_match_rejected`, "
+    "`sds_binder`, `close_match_rejected`, "
     "`unable_to_match`. New values may appear: treat an unknown one as "
     "open."
 )
@@ -1624,6 +1629,8 @@ class PpeSchema(InvMgrSchema):
 
 
 class RiskHazardSchema(InvMgrSchema):
+    description: LooseStr | None
+    comment: LooseStr | None
     hazard_type: LooseStr | None = Field(
         None,
         description=(
@@ -1705,6 +1712,18 @@ class RiskAssessmentDetailSchema(RiskAssessmentSchema):
     """A risk assessment: the list's fields, the hazards and the texts
     taken from the SDS."""
 
+    usage_info: LooseStr | None
+    substitution: LooseStr | None
+    is_based_on_measured_exposure_data: LooseBool | None
+    measured_in: LooseStr | None
+    measured_exposure_data: LooseNumber | None
+    measured_exposure_data_with_ppe: LooseNumber | None
+    oel: LooseNumber | None
+    st_oel: LooseNumber | None
+    duration_of_whole_workday_minutes: LooseInt | None
+    duration_work_operation_sum_minutes: LooseInt | None
+    duration_period_st_oel_single_operation_minutes: LooseInt | None
+    classification_of_duration: LooseInt | None
     probability_of_event: LooseInt | None = Field(
         None,
         description="`1`, `2`, `4`, `6`, `8` or `10` (very unlikely "
@@ -1901,6 +1920,18 @@ RISK_ASSESSMENTS_EXAMPLE = {
 }
 RISK_ASSESSMENT_DETAIL_EXAMPLE = {
     **RISK_ASSESSMENT_EXAMPLE,
+    "usageInfo": "Used in a ventilated area",
+    "substitution": None,
+    "isBasedOnMeasuredExposureData": True,
+    "measuredIn": "ppm",
+    "measuredExposureData": 2,
+    "measuredExposureDataWithPpe": 1,
+    "oel": 10,
+    "stOel": 15,
+    "durationOfWholeWorkdayMinutes": 480,
+    "durationWorkOperationSumMinutes": 30,
+    "durationPeriodStOelSingleOperationMinutes": 10,
+    "classificationOfDuration": 1,
     "probabilityOfEvent": 4,
     "severityOfHarm": 2,
     "frequency": 5,
@@ -1916,6 +1947,8 @@ RISK_ASSESSMENT_DETAIL_EXAMPLE = {
     "hazards": [
         {
             "hazardType": "eyes",
+            "description": "Eye irritation",
+            "comment": None,
             "riskWithoutPpe": {"value": 5, "level": "H"},
             "riskWithPpe": {"value": 2, "level": "L"},
             "ppe": [
