@@ -10,19 +10,29 @@ first and refuses, without reading the body:
   as multipart, so such a request can never succeed on this route,
 - bodies larger than the route can legitimately need (413), by
   Content-Length and by counting streamed bytes (chunked bodies).
+
+It also backports Starlette 0.40's 1 MB limit on multipart text fields
+(CVE-2024-47874) to the pinned Starlette 0.27, see LimitedMultiPartParser.
 """
+
+import starlette.requests
 
 from starlette import status
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
+from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.responses import JSONResponse
+from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.dependencies import API_KEY_HEADER, resolve_api_key
 from app.api.sds import MAX_UPLOAD_FILES
 from app.core.config import settings
 
-UPLOAD_PATH = "/sds/upload"
+UPLOAD_ROUTE_PATH = "/sds/upload/"
+# Starlette 0.40.0 fixed CVE-2024-47874 with this default limit for
+# multipart text fields (`max_part_size`); 0.27 has no limit at all.
+MAX_TEXT_PART_BYTES = 1024 * 1024
 # Form fields on the route besides `file`: sku, upc_ean, product_code,
 # private_import, email.
 UPLOAD_FORM_FIELDS = 5
@@ -44,6 +54,55 @@ def max_upload_body_bytes() -> int:
     )
 
 
+class LimitedMultiPartParser(MultiPartParser):
+    """Starlette 0.27 MultiPartParser with Starlette 0.40's text-part cap.
+
+    0.27 grows a text field with `bytes +=` and no limit, which costs
+    memory and quadratic CPU. A text part over MAX_TEXT_PART_BYTES raises
+    MultiPartException, which Request.form() turns into a 400. Spooled
+    upload files are also closed when parsing stops for any other reason
+    (such as the guard's 413), not only on MultiPartException.
+    """
+
+    def on_part_data(self, data: bytes, start: int, end: int) -> None:
+        part = self._current_part
+        if (
+            part.file is None
+            and len(part.data) + (end - start) > MAX_TEXT_PART_BYTES
+        ):
+            raise MultiPartException(
+                f"Part exceeded maximum size of "
+                f"{MAX_TEXT_PART_BYTES // 1024}KB."
+            )
+        super().on_part_data(data, start, end)
+
+    async def parse(self):
+        try:
+            return await super().parse()
+        except BaseException:
+            for file in self._files_to_close_on_error:
+                file.close()
+            raise
+
+
+# Request.form() looks the parser class up in starlette.requests. Only
+# POST /sds/upload/ reads a multipart form in this app.
+starlette.requests.MultiPartParser = LimitedMultiPartParser
+
+
+def _is_upload_route(scope: Scope) -> bool:
+    """True when the router would dispatch this request to the upload.
+
+    Uses the router's own matching (first full match wins), so every path
+    that reaches the upload handler is guarded, whatever its spelling.
+    """
+    for route in scope["app"].router.routes:
+        match, _ = route.matches(scope)
+        if match == Match.FULL:
+            return getattr(route, "path", None) == UPLOAD_ROUTE_PATH
+    return False
+
+
 def _refuse(status_code: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"detail": detail})
 
@@ -55,11 +114,7 @@ class UploadGuardMiddleware:
     async def __call__(
         self, scope: Scope, receive: Receive, send: Send
     ) -> None:
-        if (
-            scope["type"] != "http"
-            or scope["method"] != "POST"
-            or scope["path"].rstrip("/") != UPLOAD_PATH
-        ):
+        if scope["type"] != "http" or not _is_upload_route(scope):
             await self.app(scope, receive, send)
             return
 

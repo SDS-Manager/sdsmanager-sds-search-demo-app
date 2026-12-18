@@ -8,6 +8,7 @@ The service is replaced by a mock, so these tests run offline:
 `python -m unittest discover -s tests -t .`
 """
 
+import asyncio
 import os
 import unittest
 from importlib import metadata
@@ -30,9 +31,13 @@ from app.core.config import settings  # noqa: E402
 from app.main import app  # noqa: E402
 from app.schemas.sds import SDSUploadRequestIdSchema  # noqa: E402
 from app.services.sds_service import SDSService  # noqa: E402
-from app.upload_guard import max_upload_body_bytes  # noqa: E402
+from app.upload_guard import (  # noqa: E402
+    MAX_TEXT_PART_BYTES,
+    max_upload_body_bytes,
+)
 
 KEY_HEADER = {"X-SDS-SEARCH-ACCESS-API-KEY": "test-customer-key"}
+KEY_HEADER_NAME = b"x-sds-search-access-api-key"
 # Pinned in requirements.txt. 0.0.35+ also fixes GHSA-qj86-fwff-p8c8
 # but needs Python 3.11; see .claude/plans/2026-12-18-DIMA-11482-*.md.
 MINIMUM_PARSER_VERSION = (0, 0, 32)
@@ -192,6 +197,87 @@ class UploadGuardTest(unittest.TestCase):
             content=chunks(),
         )
         self.assertEqual(response.status_code, 413, response.text)
+        self.assertEqual(self.calls, [])
+
+    def test_body_split_over_many_receive_messages_is_counted(self):
+        # TestClient joins the body into one ASGI message; drive the app
+        # directly so each message is under the limit and only the sum
+        # is over it.
+        chunk = b"x" * 65536
+        messages = [
+            {
+                "type": "http.request",
+                "body": b"--b\r\nContent-Disposition: form-data; "
+                b'name="sku"\r\n\r\n',
+                "more_body": True,
+            }
+        ] + [
+            {"type": "http.request", "body": chunk, "more_body": True}
+            for _ in range(max_upload_body_bytes() // len(chunk) + 2)
+        ]
+        sent = []
+
+        async def receive():
+            if messages:
+                return messages.pop(0)
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/sds/upload/",
+            "raw_path": b"/sds/upload/",
+            "root_path": "",
+            "query_string": b"",
+            "headers": [
+                (KEY_HEADER_NAME, b"test-customer-key"),
+                (b"content-type", b"multipart/form-data; boundary=b"),
+            ],
+            "client": ("127.0.0.1", 1),
+            "server": ("testserver", 80),
+        }
+        asyncio.run(app(scope, receive, send))
+        self.assertEqual(sent[0]["status"], 413)
+        self.assertEqual(self.calls, [])
+
+    def test_text_field_over_one_megabyte_is_refused(self):
+        with mock.patch.object(settings, "SDS_MAX_FILE_SIZE", 5_242_880):
+            response = self.client.post(
+                "/sds/upload/",
+                headers=KEY_HEADER,
+                files=[("file", ("one.pdf", PDF_ONE, "application/pdf"))],
+                data={"sku": "x" * (MAX_TEXT_PART_BYTES + 1)},
+            )
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("maximum size", response.json()["detail"])
+        self.assertEqual(self.calls, [])
+
+    def test_text_field_of_one_megabyte_is_accepted(self):
+        with mock.patch.object(settings, "SDS_MAX_FILE_SIZE", 5_242_880):
+            response = self.client.post(
+                "/sds/upload/",
+                headers=KEY_HEADER,
+                files=[("file", ("one.pdf", PDF_ONE, "application/pdf"))],
+                data={"sku": "x" * MAX_TEXT_PART_BYTES},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.calls, [1])
+
+    def test_path_variants_routed_to_the_upload_are_guarded(self):
+        # Starlette's `$` route regex also matches before a final newline.
+        with self.no_parsing():
+            response = self.client.post(
+                "/sds/upload/%0A",
+                headers={"origin": "https://attacker.example"},
+                files=[("file", ("one.pdf", PDF_ONE, "application/pdf"))],
+            )
+        self.assertEqual(response.status_code, 403, response.text)
         self.assertEqual(self.calls, [])
 
     def test_request_without_key_or_allowed_origin_is_not_parsed(self):
