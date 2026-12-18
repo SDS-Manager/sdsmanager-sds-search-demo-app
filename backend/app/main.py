@@ -14,6 +14,7 @@ from app.clients.sds_api_client import SDSAPIClient
 from app.core.config import settings
 
 from app.throttling import limiter
+from app.upload_guard import UploadGuardMiddleware
 from app.exceptions.sds_api import SDSBadRequestException
 
 
@@ -34,6 +35,9 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+# Added before CORSMiddleware so CORS stays the outer layer: the guard's
+# 403/413/415 answers still carry CORS headers for the demo frontend.
+app.add_middleware(UploadGuardMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,

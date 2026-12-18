@@ -1,7 +1,9 @@
 """POST /sds/upload/ reads its multipart body with python-multipart.
 
-Pins the parser to a release with no published advisory (DIMA-11482)
-and checks that files and form fields still reach the service unchanged.
+Pins the parser to 0.0.32, the newest release that runs on the
+production Python 3.10 (DIMA-11482), checks that files and form fields
+still reach the service unchanged, and that UploadGuardMiddleware refuses
+unauthorised, non-multipart and oversized bodies before they are parsed.
 The service is replaced by a mock, so these tests run offline:
 `python -m unittest discover -s tests -t .`
 """
@@ -22,19 +24,24 @@ os.environ.setdefault("CORS_ALLOW_HEADERS", '["*"]')
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from starlette.requests import Request  # noqa: E402
+
+from app.core.config import settings  # noqa: E402
 from app.main import app  # noqa: E402
 from app.schemas.sds import SDSUploadRequestIdSchema  # noqa: E402
 from app.services.sds_service import SDSService  # noqa: E402
+from app.upload_guard import max_upload_body_bytes  # noqa: E402
 
 KEY_HEADER = {"X-SDS-SEARCH-ACCESS-API-KEY": "test-customer-key"}
-# The first python-multipart release with no published advisory.
-MINIMUM_PARSER_VERSION = (0, 0, 31)
+# Pinned in requirements.txt. 0.0.35+ also fixes GHSA-qj86-fwff-p8c8
+# but needs Python 3.11; see .claude/plans/2026-12-18-DIMA-11482-*.md.
+MINIMUM_PARSER_VERSION = (0, 0, 32)
 PDF_ONE = b"%PDF-1.4 first file"
 PDF_TWO = b"%PDF-1.4 second file \x00\xff\r\n--not-a-boundary"
 
 
 class ParserVersionTest(unittest.TestCase):
-    def test_parser_is_a_release_without_published_advisories(self):
+    def test_parser_is_at_least_the_pinned_release(self):
         installed = tuple(
             int(part)
             for part in metadata.version("python-multipart").split(".")[:3]
@@ -107,9 +114,135 @@ class UploadMultipartTest(unittest.TestCase):
             "/sds/upload/",
             headers=KEY_HEADER,
             data={"sku": "SKU-1"},
+            files=[("other", ("one.pdf", PDF_ONE, "application/pdf"))],
         )
         self.assertEqual(response.status_code, 422, response.text)
         self.assertEqual(self.seen, {})
+
+
+async def _form_must_not_run(_request, *args, **kwargs):
+    raise AssertionError("the body was parsed")
+
+
+class UploadGuardTest(unittest.TestCase):
+    """Refusals that must happen before python-multipart sees the body."""
+
+    def setUp(self):
+        self.client = TestClient(app)
+        self.calls = []
+
+        async def upload_sds(_service, **kwargs):
+            self.calls.append(len(kwargs["files"]))
+            return SDSUploadRequestIdSchema(id="req-1")
+
+        for patcher in (
+            mock.patch.object(SDSService, "upload_sds", upload_sds),
+            # 20 * 1000 + 25 * 33,792 = 864,800 bytes allowed per request.
+            mock.patch.object(settings, "SDS_MAX_FILE_SIZE", 1000),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def no_parsing(self):
+        return mock.patch.object(Request, "form", _form_must_not_run)
+
+    def test_limit_is_derived_from_the_route_limits(self):
+        self.assertEqual(max_upload_body_bytes(), 864_800)
+        with mock.patch.object(settings, "SDS_MAX_FILE_SIZE", 5_242_880):
+            self.assertEqual(max_upload_body_bytes(), 105_702_400)
+
+    def test_the_largest_legitimate_upload_still_passes(self):
+        files = [
+            ("file", (f"f{i}.pdf", b"%" * 1000, "application/pdf"))
+            for i in range(20)
+        ]
+        response = self.client.post(
+            "/sds/upload/",
+            headers=KEY_HEADER,
+            files=files,
+            data={"sku": "S" * 100, "email": "person@example.com"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.calls, [20])
+
+    def test_oversized_content_length_is_refused_before_parsing(self):
+        big = b"%" * 900_000
+        with self.no_parsing():
+            response = self.client.post(
+                "/sds/upload/",
+                headers=KEY_HEADER,
+                files=[("file", ("big.pdf", big, "application/pdf"))],
+            )
+        self.assertEqual(response.status_code, 413, response.text)
+        self.assertEqual(self.calls, [])
+
+    def test_oversized_streamed_body_is_cut_off(self):
+        def chunks():
+            yield b"--b\r\n"
+            yield b'Content-Disposition: form-data; name="sku"\r\n\r\n'
+            for _ in range(20):
+                yield b"x" * 65536
+
+        response = self.client.post(
+            "/sds/upload/",
+            headers={
+                **KEY_HEADER,
+                "content-type": "multipart/form-data; boundary=b",
+            },
+            content=chunks(),
+        )
+        self.assertEqual(response.status_code, 413, response.text)
+        self.assertEqual(self.calls, [])
+
+    def test_request_without_key_or_allowed_origin_is_not_parsed(self):
+        with self.no_parsing():
+            response = self.client.post(
+                "/sds/upload/",
+                headers={"origin": "https://attacker.example"},
+                files=[("file", ("one.pdf", PDF_ONE, "application/pdf"))],
+            )
+        self.assertEqual(response.status_code, 403, response.text)
+        self.assertEqual(self.calls, [])
+
+    def test_allowed_origin_without_key_still_works(self):
+        with mock.patch.object(settings, "SDS_API_KEY", "server-key"):
+            response = self.client.post(
+                "/sds/upload/?fe=true",
+                headers={"origin": settings.CORS_ORIGINS[0]},
+                files=[("file", ("one.pdf", PDF_ONE, "application/pdf"))],
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.calls, [1])
+
+    def test_urlencoded_body_is_refused_before_parsing(self):
+        with self.no_parsing():
+            response = self.client.post(
+                "/sds/upload/",
+                headers=KEY_HEADER,
+                content=b"a=&" * 1000,
+            )
+            response_typed = self.client.post(
+                "/sds/upload/",
+                headers={
+                    **KEY_HEADER,
+                    "content-type": "application/x-www-form-urlencoded",
+                },
+                content=b"a=&" * 1000,
+            )
+        self.assertEqual(response.status_code, 415, response.text)
+        self.assertEqual(response_typed.status_code, 415, response_typed.text)
+        self.assertEqual(self.calls, [])
+
+    def test_cors_preflight_is_not_blocked(self):
+        response = self.client.options(
+            "/sds/upload/",
+            headers={
+                "origin": settings.CORS_ORIGINS[0],
+                "access-control-request-method": "POST",
+                "access-control-request-headers": "content-type",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
 
 
 if __name__ == "__main__":
