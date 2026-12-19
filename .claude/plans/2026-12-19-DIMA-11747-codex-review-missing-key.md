@@ -58,6 +58,18 @@ ruleset), so no ruleset change is needed.
   ever becomes required, require `check-key` too, and know that a missing key
   then lets PRs merge without a review.
 
+## Review round 2 (2026-12-19)
+
+- Codex [P2]: `codex-review` now skips only on an explicit `present == 'false'`;
+  an empty or unexpected output runs the review, which fails closed.
+- Codex [P2], pre-existing: checkout uses `persist-credentials: false`, so the
+  reviewer (output posted verbatim on a public PR) cannot read the token.
+  Anonymous fetch of this public repo checked with `git ls-remote`.
+- Codex [P1], pre-existing, NOT changed: the gate trusts the first-line
+  verdict, so a report saying `VERDICT: NONE` with a High in the body passes.
+  Behaviour is identical before and after this PR; fixing it means parsing
+  the free-text findings, a design change for a follow-up task.
+
 ## Test plan
 
 - The PR's own workflow run is the test. On this (Draft) PR: `check-key` runs,

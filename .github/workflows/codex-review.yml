@@ -49,9 +49,12 @@ jobs:
 
   codex-review:
     needs: check-key
+    # Skip only on an explicit 'false'. An empty or unexpected output (it
+    # should never happen) runs the review, which then fails closed if the
+    # key really is missing -- it never skips silently.
     if: >-
       github.event.pull_request.draft == false &&
-      needs.check-key.outputs.present == 'true'
+      needs.check-key.outputs.present != 'false'
     runs-on: ubuntu-latest
     # Without this the default is 360 minutes. Now that this job gates the
     # merge, a hung Codex run would leave the required check pending -- and
@@ -63,6 +66,9 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # Public repo: fetches need no token, and the reviewer (whose output
+          # is posted verbatim on the PR) must not be able to read one.
+          persist-credentials: false
 
       - name: Fetch base branch
         run: |
