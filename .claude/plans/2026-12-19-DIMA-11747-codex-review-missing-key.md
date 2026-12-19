@@ -43,6 +43,21 @@ One of:
 The check is not required on `main`, `develop` or `rc` (no status checks in the
 ruleset), so no ruleset change is needed.
 
+## Review round 1 (Claude + Codex, 2026-12-19)
+
+- Codex [P1], pre-existing: the gate read only the first word after
+  `VERDICT:`, so `VERDICT: MEDIUM or HIGH` passed as MEDIUM. Fixed: the whole
+  first line must be exactly one of NONE/LOW/MEDIUM/HIGH (spaces and `\r`
+  allowed); anything else hits the existing error branch. Local shell test:
+  old parser 9/12 cases right, new 12/12. Side effect (fail-closed): a first
+  line like `VERDICT: NONE.` now fails instead of passing.
+- Codex [P3]: notice texts now say "available to this run" (fork PRs never get
+  secrets; Drafts skip the review even with a key).
+- Codex [P2] / Claude [P3], not changed: a skipped job counts as passing for a
+  REQUIRED check. `codex-review` is required nowhere in this repo today. If it
+  ever becomes required, require `check-key` too, and know that a missing key
+  then lets PRs merge without a review.
+
 ## Test plan
 
 - The PR's own workflow run is the test. On this (Draft) PR: `check-key` runs,

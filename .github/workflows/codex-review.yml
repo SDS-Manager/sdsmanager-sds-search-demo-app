@@ -41,10 +41,10 @@ jobs:
         run: |
           if [ -n "$OPENAI_API_KEY" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
-            echo "OPENAI_API_KEY is configured; the Codex review will run."
+            echo "OPENAI_API_KEY is available to this run; the Codex review runs unless the PR is a Draft."
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Codex review not run::No OPENAI_API_KEY is configured for this repository, so the Codex review was skipped. This is NOT a passing review. Add the repository secret OPENAI_API_KEY (or move the repo to the eb-studio reviewer) to enable it."
+            echo "::notice title=Codex review not run::OPENAI_API_KEY is not available to this run (not configured for this repository, or withheld from a fork PR), so the Codex review was skipped. This is NOT a passing review. Add the repository secret OPENAI_API_KEY (or move the repo to the eb-studio reviewer) to enable it."
           fi
 
   codex-review:
@@ -150,7 +150,10 @@ jobs:
             exit 1
           fi
 
-          verdict=$(head -1 /tmp/codex-review.md | tr -d '\r' | sed -n 's/^VERDICT:[[:space:]]*\([A-Z]*\).*/\1/p')
+          # The WHOLE first line must be one of the four verdicts. A looser
+          # match read "VERDICT: MEDIUM or HIGH" as MEDIUM and passed it
+          # (DIMA-11747 review); anything else now falls to the error branch.
+          verdict=$(head -1 /tmp/codex-review.md | tr -d '\r' | sed -E -n 's/^VERDICT:[[:space:]]*(NONE|LOW|MEDIUM|HIGH)[[:space:]]*$/\1/p')
 
           case "$verdict" in
             NONE|LOW|MEDIUM)
