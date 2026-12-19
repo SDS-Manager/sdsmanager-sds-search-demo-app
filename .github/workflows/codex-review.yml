@@ -13,8 +13,45 @@ permissions:
   pull-requests: write
 
 jobs:
+  # DIMA-11747: decide up front whether a review CAN run here.
+  #
+  # This repo is public. The org secret OPENAI_API_KEY is visible to private
+  # repos only, and the repo has no secret of its own, so the key is empty
+  # here (and on every fork PR, which never gets secrets). Without this check
+  # the Codex step fails and the gate below reports "no review file" -- a red
+  # check on every PR that says nothing about the code.
+  #
+  # With no key, `codex-review` is SKIPPED (grey), not passed, and this job
+  # writes a notice saying the review did not run. A review that does run
+  # keeps every fail-closed rule of the gate below.
+  #
+  # The job-level `if` cannot read `secrets`, hence this separate job. It
+  # never prints the key; it only tests that it is non-empty. It also runs on
+  # Drafts, so the notice is visible before a PR is marked ready.
+  check-key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      present: ${{ steps.key.outputs.present }}
+    steps:
+      - name: Check that an OpenAI key is configured
+        id: key
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -n "$OPENAI_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            echo "OPENAI_API_KEY is configured; the Codex review will run."
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Codex review not run::No OPENAI_API_KEY is configured for this repository, so the Codex review was skipped. This is NOT a passing review. Add the repository secret OPENAI_API_KEY (or move the repo to the eb-studio reviewer) to enable it."
+          fi
+
   codex-review:
-    if: github.event.pull_request.draft == false
+    needs: check-key
+    if: >-
+      github.event.pull_request.draft == false &&
+      needs.check-key.outputs.present == 'true'
     runs-on: ubuntu-latest
     # Without this the default is 360 minutes. Now that this job gates the
     # merge, a hung Codex run would leave the required check pending -- and
