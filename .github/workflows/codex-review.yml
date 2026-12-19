@@ -70,11 +70,15 @@ jobs:
           # is posted verbatim on the PR) must not be able to read one.
           persist-credentials: false
 
+      # Branch names are chosen by the PR author. They reach the script only
+      # through env and are always quoted, so shell syntax in a branch name
+      # is never run (DIMA-11747). `--` ends git's own option parsing.
       - name: Fetch base branch
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          git fetch origin \
-            ${{ github.event.pull_request.base.ref }} \
-            ${{ github.event.pull_request.head.ref }}
+          git fetch origin -- "$BASE_REF" "$HEAD_REF"
 
       - name: Run Codex review
         id: codex
@@ -127,9 +131,10 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ -f /tmp/codex-review.md ]; then
-            gh pr comment ${{ github.event.pull_request.number }} \
+            gh pr comment "$PR_NUMBER" \
               --body-file /tmp/codex-review.md
           else
             echo "No review file found — Codex may have failed."
