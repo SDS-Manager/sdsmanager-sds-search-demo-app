@@ -13,8 +13,48 @@ permissions:
   pull-requests: write
 
 jobs:
+  # DIMA-11747: decide up front whether a review CAN run here.
+  #
+  # This repo is public. The org secret OPENAI_API_KEY is visible to private
+  # repos only, and the repo has no secret of its own, so the key is empty
+  # here (and on every fork PR, which never gets secrets). Without this check
+  # the Codex step fails and the gate below reports "no review file" -- a red
+  # check on every PR that says nothing about the code.
+  #
+  # With no key, `codex-review` is SKIPPED (grey), not passed, and this job
+  # writes a notice saying the review did not run. A review that does run
+  # keeps every fail-closed rule of the gate below.
+  #
+  # The job-level `if` cannot read `secrets`, hence this separate job. It
+  # never prints the key; it only tests that it is non-empty. It also runs on
+  # Drafts, so the notice is visible before a PR is marked ready.
+  check-key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      present: ${{ steps.key.outputs.present }}
+    steps:
+      - name: Check that an OpenAI key is configured
+        id: key
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -n "$OPENAI_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            echo "OPENAI_API_KEY is available to this run; the Codex review runs unless the PR is a Draft."
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Codex review not run::OPENAI_API_KEY is not available to this run (not configured for this repository, or withheld from a fork PR), so the Codex review was skipped. This is NOT a passing review. Add the repository secret OPENAI_API_KEY (or move the repo to the eb-studio reviewer) to enable it."
+          fi
+
   codex-review:
-    if: github.event.pull_request.draft == false
+    needs: check-key
+    # Skip only on an explicit 'false'. An empty or unexpected output (it
+    # should never happen) runs the review, which then fails closed if the
+    # key really is missing -- it never skips silently.
+    if: >-
+      github.event.pull_request.draft == false &&
+      needs.check-key.outputs.present != 'false'
     runs-on: ubuntu-latest
     # Without this the default is 360 minutes. Now that this job gates the
     # merge, a hung Codex run would leave the required check pending -- and
@@ -26,12 +66,19 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # Public repo: fetches need no token, and the reviewer (whose output
+          # is posted verbatim on the PR) must not be able to read one.
+          persist-credentials: false
 
+      # Branch names are chosen by the PR author. They reach the script only
+      # through env and are always quoted, so shell syntax in a branch name
+      # is never run (DIMA-11747). `--` ends git's own option parsing.
       - name: Fetch base branch
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          git fetch origin \
-            ${{ github.event.pull_request.base.ref }} \
-            ${{ github.event.pull_request.head.ref }}
+          git fetch origin -- "$BASE_REF" "$HEAD_REF"
 
       - name: Run Codex review
         id: codex
@@ -84,9 +131,10 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ -f /tmp/codex-review.md ]; then
-            gh pr comment ${{ github.event.pull_request.number }} \
+            gh pr comment "$PR_NUMBER" \
               --body-file /tmp/codex-review.md
           else
             echo "No review file found — Codex may have failed."
@@ -113,7 +161,10 @@ jobs:
             exit 1
           fi
 
-          verdict=$(head -1 /tmp/codex-review.md | tr -d '\r' | sed -n 's/^VERDICT:[[:space:]]*\([A-Z]*\).*/\1/p')
+          # The WHOLE first line must be one of the four verdicts. A looser
+          # match read "VERDICT: MEDIUM or HIGH" as MEDIUM and passed it
+          # (DIMA-11747 review); anything else now falls to the error branch.
+          verdict=$(head -1 /tmp/codex-review.md | tr -d '\r' | sed -E -n 's/^VERDICT:[[:space:]]*(NONE|LOW|MEDIUM|HIGH)[[:space:]]*$/\1/p')
 
           case "$verdict" in
             NONE|LOW|MEDIUM)
