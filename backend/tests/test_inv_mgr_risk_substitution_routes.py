@@ -185,6 +185,18 @@ RISK_DETAIL_UPSTREAM = {
     ],
 }
 RISK_DETAIL_PUBLIC = {
+    "usageInfo": None,
+    "substitution": None,
+    "isBasedOnMeasuredExposureData": None,
+    "measuredIn": None,
+    "measuredExposureData": None,
+    "measuredExposureDataWithPpe": None,
+    "oel": None,
+    "stOel": None,
+    "durationOfWholeWorkdayMinutes": None,
+    "durationWorkOperationSumMinutes": None,
+    "durationPeriodStOelSingleOperationMinutes": None,
+    "classificationOfDuration": None,
     **RISK_PUBLIC,
     "probabilityOfEvent": 4,
     "severityOfHarm": 2,
@@ -200,12 +212,14 @@ RISK_DETAIL_PUBLIC = {
     "hazardAndPrecautionaryStatements": "H225, H319, H336",
     "hazards": [
         {
+            "description": None, "comment": None,
             "hazardType": "eyes",
             "riskWithoutPpe": _level(5, "H"),
             "riskWithPpe": _level(2, "L"),
             "ppe": [PPE_UPSTREAM],
         },
         {
+            "description": None, "comment": None,
             "hazardType": "flamable",
             "riskWithoutPpe": _level(4, None),
             "riskWithPpe": NONE_LEVEL,
@@ -490,7 +504,7 @@ class ForwardingTest(RiskSubstitutionTestCase):
 
     def test_unknown_and_snake_case_parameters_are_400_without_call(self):
         for path in ROUTES:
-            names = ["location_id", "product_id", "status", "page", "sdsId"]
+            names = ["location_id", "product_id", "unknownStatus", "page", "sdsId"]
             if "/" in path:
                 names += ["locationId", "cursor", "limit"]
             else:
@@ -686,7 +700,7 @@ class RiskAssessmentResponseTest(RiskSubstitutionTestCase):
     def test_planted_fields_are_dropped_at_every_level(self):
         detail = copy.deepcopy(RISK_DETAIL_UPSTREAM)
         detail.update(PLANTED)
-        detail["usage_info"] = EMAIL
+        detail["usage_info"] = "Paint mixing"
         detail["measured_exposure_data"] = 12.5
         detail["other_sds"] = [OLD_SDS]
         detail["coshh_pdf_url"] = URL
@@ -704,7 +718,7 @@ class RiskAssessmentResponseTest(RiskSubstitutionTestCase):
         detail["hazards"] = [
             {
                 **_planted(hazard),
-                "description": EMAIL,
+                "description": "Eye contact",
                 "risk_without_ppe": _planted(hazard["risk_without_ppe"]),
                 "risk_with_ppe": _planted(hazard["risk_with_ppe"]),
                 "ppe": [
@@ -721,7 +735,10 @@ class RiskAssessmentResponseTest(RiskSubstitutionTestCase):
         }
 
         for path, body, public in (
-            ("risk-assessments/3101", detail, RISK_DETAIL_PUBLIC),
+            ("risk-assessments/3101", detail, {
+                **RISK_DETAIL_PUBLIC, "usageInfo": "Paint mixing", "measuredExposureData": 12.5,
+                "hazards": [{**hazard, "description": "Eye contact"} for hazard in RISK_DETAIL_PUBLIC["hazards"]],
+            }),
             ("risk-assessments", _page(list_item), _public_page(RISK_PUBLIC)),
         ):
             with self.subTest(path=path):
@@ -834,7 +851,8 @@ class RiskAssessmentResponseTest(RiskSubstitutionTestCase):
             body["hazards"],
             [
                 {
-                    "hazardType": None,
+                    "description": None, "comment": None,
+            "hazardType": None,
                     "riskWithoutPpe": None,
                     "riskWithPpe": {"value": None, "level": "LL"},
                     "ppe": [
@@ -1508,6 +1526,7 @@ class RiskSubstitutionOpenAPITest(RiskSubstitutionTestCase):
         expected = {
             "locationId": ("query", "integer"),
             "productId": ("query", "integer"),
+            "status": ("query", "string"),
             "cursor": ("query", "string"),
             "limit": ("query", "integer"),
         }

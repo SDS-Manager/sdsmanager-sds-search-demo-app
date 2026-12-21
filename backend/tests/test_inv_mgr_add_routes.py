@@ -249,7 +249,7 @@ class StrictBodyTest(AddRouteTestCase):
             ),
             (
                 "products/5501/use-newer-sds",
-                {"newerSdsId": NEWER_TOKEN, "applyToAllLocations": True},
+                {"newerSdsId": NEWER_TOKEN, "applyToAllLocations": "true"},
                 "applyToAllLocations",
             ),
             (
@@ -833,7 +833,11 @@ class AddOpenAPITest(AddRouteTestCase):
             path = f"/inv-mgr/v1/products/{{id}}/{action}"
             with self.subTest(path=path):
                 newer = body_schema(path)
-                self.assertEqual(set(newer["properties"]), {"newerSdsId"})
+                expected = {"newerSdsId"}
+                if action == "use-newer-sds":
+                    expected.update({"applyToAllLocations", "copyAttachmentsList", "copyEditedInfo",
+                                     "copyInfoMessage", "copyNfpaAndHmisValue"})
+                self.assertEqual(set(newer["properties"]), expected)
                 self.assertEqual(newer["required"], ["newerSdsId"])
                 self.assertEqual(
                     newer["properties"]["newerSdsId"]["type"], "string"
