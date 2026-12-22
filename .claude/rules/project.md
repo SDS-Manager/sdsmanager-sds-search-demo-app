@@ -14,9 +14,6 @@ FastAPI (backend) + React/TypeScript (frontend) demo application showcasing the 
 
 ## Core Standards
 
-- Keep all generated code production-ready and strongly typed where applicable.
-- Prefer small focused files and functions over large mixed-responsibility modules.
-- Match existing project conventions before introducing new patterns.
 - Never ship placeholder TODO logic in production paths.
 - No `print()` in backend code — use Python's `logging` module.
 
@@ -189,8 +186,8 @@ frontend/src/
   pages/
     main/                 # Main page — tab navigation container
   utils/
-    getEnv.js             # Detects prod/rc/staging/local from hostname
-    renderSnackbar.js     # Programmatic snackbar trigger
+    getEnv.ts             # Detects prod/rc/staging/local from hostname
+    renderSnackbar.tsx    # Programmatic snackbar trigger
   routes.jsx              # React Router config (single route: /)
   App.tsx                 # Root component
 ```

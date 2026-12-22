@@ -40,19 +40,30 @@ async def sds_details(
     try:
         return await sds_service.get_sds_details(search=search_body, fe=fe)
     except (SDSAPIParamsRequired, SDSBadRequestException):
-        raise HTTPException(status_code=400, detail="At least one param is required")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one param is required",
+        )
     except SDSAPIRequestNotAuthorized as ex:
-        raise HTTPException(status_code=401, detail=ex.args[0] or "Invalid API key")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=ex.args[0] or "Invalid API key",
+        )
     except SDSNotFoundException:
-        raise HTTPException(status_code=404, detail="SDS not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="SDS not found"
+        )
     except SDSAPIRateLimitError as ex:
         raise HTTPException(
-            status_code=429,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=ex.args[0] or "Rate limit exceeded",
             headers={"Retry-After": ex.retry_after} if ex.retry_after else None,
         )
     except SDSAPIInternalError:
-        raise HTTPException(status_code=500, detail="SDS API request failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="SDS API request failed",
+        )
 ```
 
 Always use `status.HTTP_*` constants from `starlette.status` — **never** raw integers in production-facing code.
@@ -77,7 +88,7 @@ async def my_route(sds_service: SDSService = sds_service_dependency):
 
 - All schemas live in `backend/app/schemas/`.
 - Use `BaseModel` from pydantic for all request/response types.
-- Use `validator` or `field_validator` decorators for custom validation (e.g., date format checks, ID encryption).
+- Use `@validator` decorators for custom validation, e.g. date format checks and ID encryption (Pydantic v1: `field_validator` does not exist here).
 - `BaseSDSSchema` applies Fernet encryption to integer SDS IDs — extend it for any schema that returns SDS IDs to the frontend.
 - Use `response_model=` on every route — never return raw dicts from handlers.
 

@@ -18,7 +18,7 @@ not habits from other React projects.
 
 ## Step 1 — Read the rules before writing anything
 
-Read `services/sdsmanager-sds-search-demo-app/.claude/CLAUDE.md` and the relevant files in
+Read this repo's `.claude/CLAUDE.md` and the relevant files in
 `.claude/rules/`: `frontend-patterns.md` (read first), `code-style.md` (its Frontend section),
 `testing.md`, `repo-workflow.md`. Also read the root `/sds/sdsmanager/.claude/rules/`.
 
