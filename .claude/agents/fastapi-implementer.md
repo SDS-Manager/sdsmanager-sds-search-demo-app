@@ -16,8 +16,8 @@ Match this service's layered architecture exactly — follow its rule files, not
 
 ## Step 1 — Read the rules before writing anything
 
-Read `services/sdsmanager-sds-search-demo-app/.claude/CLAUDE.md` and the relevant files in
-`services/sdsmanager-sds-search-demo-app/.claude/rules/`: `fastapi-patterns.md`, `api-design.md`,
+Read this repo's `.claude/CLAUDE.md` and the relevant files in
+its `.claude/rules/`: `fastapi-patterns.md`, `api-design.md`,
 `api-security.md`, `code-style.md`, `testing.md`, `repo-workflow.md` (and `frontend-patterns.md` only
 if the task also touches the React side). Also read the root `/sds/sdsmanager/.claude/rules/`.
 
