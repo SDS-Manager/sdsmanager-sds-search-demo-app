@@ -25,6 +25,7 @@ class SDSService:
             minimum_revision_date=search.minimum_revision_date,
             region_short_name=search.region_short_name,
             is_current_version=search.is_current_version,
+            label_language=search.label_language,
             page=page,
             page_size=page_size,
             fe=fe,
@@ -38,6 +39,7 @@ class SDSService:
             sds_id=search.sds_id,
             language_code=search.language_code,
             pdf_md5=search.pdf_md5,
+            label_language=search.label_language,
             fe=fe,
         )
         # Defense-in-depth: the public demo frontend (fe / internal
@@ -58,6 +60,7 @@ class SDSService:
             pdf_md5=search.pdf_md5,
             language_code=search.language_code,
             is_current_version=search.is_current_version,
+            label_language=search.label_language,
             fe=fe,
         )
         return [schemas.ListSDSSchema(**el) for el in api_response if isinstance(el, dict)]

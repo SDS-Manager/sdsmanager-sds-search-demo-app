@@ -84,6 +84,7 @@ class SDSAPIClient:
         minimum_revision_date: str | None = None,
         region_short_name: str | None = None,
         is_current_version: bool | None = None,
+        label_language: str | None = None,
         page: int = 1,
         page_size: int = 20,
         fe: bool = False,
@@ -107,6 +108,8 @@ class SDSAPIClient:
             search_data["is_current_version"] = is_current_version
         elif is_current_version is None:
             search_data["is_current_version"] = "all"
+        if label_language:
+            search_data["label_language"] = label_language
 
         try:
             response = await self.session.post(
@@ -177,6 +180,7 @@ class SDSAPIClient:
         sds_id: int | None = None,
         pdf_md5: str | None = None,
         language_code: str | None = None,
+        label_language: str | None = None,
         fe: bool = False,
     ):
         search_data = {}
@@ -188,6 +192,9 @@ class SDSAPIClient:
             search_data["language_code"] = language_code
         if not search_data:
             raise SDSAPIParamsRequired
+        # Not a way to find an SDS, so it is added after the check above.
+        if label_language:
+            search_data["label_language"] = label_language
 
         try:
             response = await self.session.post(
@@ -240,6 +247,7 @@ class SDSAPIClient:
         pdf_md5: str | None = None,
         language_code: str | None = None,
         is_current_version: bool | None = None,
+        label_language: str | None = None,
         fe: bool = False,
     ):
         search_data = {}
@@ -253,6 +261,9 @@ class SDSAPIClient:
             search_data["is_current_version"] = is_current_version
         if not search_data:
             raise SDSAPIParamsRequired
+        # Not a way to find an SDS, so it is added after the check above.
+        if label_language:
+            search_data["label_language"] = label_language
 
         try:
             response = await self.session.post(
