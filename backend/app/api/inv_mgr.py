@@ -1470,9 +1470,9 @@ async def add_product_by_url(
         "`file`, or any other part is 400 `INVALID_REQUEST` naming it in "
         "`details.field`. `Content-Type` takes only the `boundary` "
         "parameter; each part needs `Content-Disposition: form-data` with "
-        "`name` (and `filename` on the file); nothing may follow the "
-        "closing boundary but one line break. Otherwise the answer is 400 "
-        "with `details.field` = `body`.\n\n" + UPLOAD_RULES
+        "`name` (and `filename` or `filename*` on the file); nothing may "
+        "follow the closing boundary but one line break. Otherwise the "
+        "answer is 400 with `details.field` = `body`.\n\n" + UPLOAD_RULES
     ),
     status_code=status.HTTP_202_ACCEPTED,
     response_model=UploadStatusSchema,

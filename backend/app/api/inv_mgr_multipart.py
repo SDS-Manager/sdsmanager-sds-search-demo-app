@@ -226,9 +226,11 @@ def _skip_spaces(value: str, pos: int) -> int:
 
 
 def _content_disposition(value: str) -> tuple[str, bool]:
-    """`form-data` with a `name` and an optional `filename`, parsed by
-    hand: (name, has a filename). Anything else (another type, another
-    parameter such as `filename*`, a repeat) is 400 `body`."""
+    """`form-data` with a `name` and an optional `filename` and
+    `filename*`, parsed by hand: (name, has a filename). .NET's
+    `MultipartFormDataContent` always sends `filename*` next to
+    `filename`; neither value is used. Anything else (another type,
+    another parameter, a repeat) is 400 `body`."""
     kind, _, rest = value.partition(";")
     if kind.strip(" \t").lower() != "form-data":
         raise _invalid("body")
@@ -242,7 +244,7 @@ def _content_disposition(value: str) -> tuple[str, bool]:
         while end < len(rest) and rest[end] in _TOKEN:
             end += 1
         key = rest[pos:end].lower()
-        if key not in ("name", "filename") or key in params:
+        if key not in ("name", "filename", "filename*") or key in params:
             raise _invalid("body")
         pos = _skip_spaces(rest, end)
         if rest[pos : pos + 1] != "=":
@@ -255,7 +257,7 @@ def _content_disposition(value: str) -> tuple[str, bool]:
             pos += 1
     if "name" not in params:
         raise _invalid("body")
-    return params["name"], "filename" in params
+    return params["name"], "filename" in params or "filename*" in params
 
 
 def _part_headers(block: bytes) -> tuple[str, bool]:
