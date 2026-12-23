@@ -1347,6 +1347,42 @@ class StrictMultipartTest(UploadRouteTestCase):
                 PDF,
             ),
             (
+                # byte for byte what System.Net.Http's
+                # MultipartFormDataContent writes (DIMA-11408 QA)
+                ".NET client",
+                _body(
+                    b"Content-Type: application/pdf\r\n"
+                    b"Content-Disposition: form-data; name=file; "
+                    b"filename=a.pdf; filename*=utf-8''a.pdf\r\n\r\n" + PDF,
+                    b"Content-Type: text/plain; charset=utf-8\r\n"
+                    b"Content-Disposition: form-data; name=locationId"
+                    b"\r\n\r\n12",
+                ),
+                f'multipart/form-data; boundary="{BOUNDARY}"',
+                PDF,
+            ),
+            (
+                ".NET client, file name with an accent",
+                _body(
+                    b"Content-Disposition: form-data; name=file; "
+                    b'filename="=?utf-8?B?w6kucGRm?="; '
+                    b"filename*=utf-8''%C3%A9.pdf\r\n\r\n" + PDF,
+                    _part("locationId", b"12"),
+                ),
+                TYPE,
+                PDF,
+            ),
+            (
+                "filename* only",
+                _body(
+                    b'Content-Disposition: form-data; name="file"; '
+                    b"filename*=UTF-8''a.pdf\r\n\r\n" + PDF,
+                    _part("locationId", b"12"),
+                ),
+                TYPE,
+                PDF,
+            ),
+            (
                 "escaped quote in a file name",
                 _body(
                     b'Content-Disposition: form-data; filename="a\\"b.pdf";'
@@ -1371,9 +1407,23 @@ class StrictMultipartTest(UploadRouteTestCase):
             ("no closing boundary", _body(*_good_parts())[:-14]),
             ("no boundary at all", b"just bytes"),
             (
-                "filename*",
+                "repeated filename*",
                 _body(
-                    pdf_head + b"; filename*=UTF-8''a.pdf\r\n\r\n" + PDF,
+                    pdf_head
+                    + b"; filename*=UTF-8''a.pdf; filename*=UTF-8''b.pdf"
+                    + b"\r\n\r\n"
+                    + PDF,
+                    location,
+                ),
+            ),
+            (
+                "filename* without a value",
+                _body(pdf_head + b"; filename*=\r\n\r\n" + PDF, location),
+            ),
+            (
+                "unknown parameter",
+                _body(
+                    pdf_head + b'; filename="a.pdf"; size=1\r\n\r\n' + PDF,
                     location,
                 ),
             ),
