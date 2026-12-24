@@ -82,13 +82,22 @@ jobs:
       !contains(github.event.pull_request.labels.*.name, 'no-auto-merge') &&
       !contains(github.event.pull_request.labels.*.name, 'needs-migration')
     steps:
+      # DIMA-11472: an App token without sds-kit access. DEPLOY_PAT stays as the
+      # fallback until the App is configured.
+      - name: Mint auto-merge App token
+        id: app-token
+        if: vars.AUTOMERGE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AUTOMERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMERGE_APP_PRIVATE_KEY }}
       - name: Enable auto-merge
         env:
           # NOT GITHUB_TOKEN. Events triggered by GITHUB_TOKEN do not start new
           # workflow runs, so a merge armed with it would land on develop without
           # deploy.yml firing -- the PR merges and nothing reaches the
           # environment, silently.
-          GH_TOKEN: ${{ secrets.DEPLOY_PAT }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.DEPLOY_PAT }}
         run: |
           gh pr merge ${{ github.event.pull_request.number }} \
             --auto --squash --repo ${{ github.repository }}
