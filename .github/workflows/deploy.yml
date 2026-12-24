@@ -17,6 +17,10 @@ env:
 
 jobs:
   build_and_push:
+    # DIMA-11472: push and pull images with the job token, not a personal token.
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     outputs:
       environment: ${{ steps.set-env.outputs.environment }}
@@ -39,7 +43,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_PASSWORD }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Determine Environment
         id: set-env
