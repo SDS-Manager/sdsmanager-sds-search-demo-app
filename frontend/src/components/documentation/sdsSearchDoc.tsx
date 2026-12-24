@@ -263,9 +263,15 @@ export default function SdsSearchDoc() {
             <strong>label_language</strong>: The language code of the label
             that the <code style={styleCodeTag}>label_generator</code> link
             opens with (e.g., <code style={styleCodeTag}>"fi"</code> for
-            Finnish). It does not filter the results. If omitted, or if labels
-            are not available in that language, the label uses its default
-            language.
+            Finnish). Use the same codes as{' '}
+            <code style={styleCodeTag}>language_code</code>, without a region
+            (<code style={styleCodeTag}>"pt"</code>, not{' '}
+            <code style={styleCodeTag}>"pt-BR"</code>;{' '}
+            <code style={styleCodeTag}>"no"</code> for Norwegian). It does not
+            filter the results. If omitted, or if labels are not available in
+            that language, the link has no{' '}
+            <code style={styleCodeTag}>label_language</code> and the label uses
+            its default language.
           </li>
         </ul>
 
@@ -423,9 +429,15 @@ export default function SdsSearchDoc() {
             <strong>label_language</strong>: The language code of the label
             that the <code style={styleCodeTag}>label_generator</code> link
             opens with (e.g., <code style={styleCodeTag}>"fi"</code> for
-            Finnish). It does not select the SDS. If omitted, or if labels
-            are not available in that language, the label uses its default
-            language.
+            Finnish). Use the same codes as{' '}
+            <code style={styleCodeTag}>language_code</code>, without a region
+            (<code style={styleCodeTag}>"pt"</code>, not{' '}
+            <code style={styleCodeTag}>"pt-BR"</code>;{' '}
+            <code style={styleCodeTag}>"no"</code> for Norwegian). It does not
+            select the SDS. If omitted, or if labels are not available in that
+            language, the link has no{' '}
+            <code style={styleCodeTag}>label_language</code> and the label uses
+            its default language.
           </li>
         </ul>
         <strong>Example Usage</strong>

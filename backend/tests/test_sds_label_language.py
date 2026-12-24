@@ -87,6 +87,23 @@ class SdsLabelLanguageTest(gateway.GatewayTestCase):
                     "label_language", json.loads(stub.requests[0].content)
                 )
 
+    def test_is_documented_only_where_it_has_an_effect(self):
+        spec = self.client.get("/openapi.json").json()
+        for path, documented in (
+            ("/sds/search/", True),
+            ("/sds/details/", True),
+            ("/sds/get-dif-language-versions/", True),
+            # Its answer has no `label_generator` link.
+            ("/sds/newRevisionInfo/", False),
+        ):
+            with self.subTest(path=path):
+                body = spec["paths"][path]["post"]["requestBody"]
+                ref = body["content"]["application/json"]["schema"]["$ref"]
+                schema = spec["components"]["schemas"][ref.split("/")[-1]]
+                self.assertEqual(
+                    "label_language" in schema["properties"], documented
+                )
+
     def test_label_language_alone_does_not_identify_an_sds(self):
         for path in ("/sds/details/", "/sds/get-dif-language-versions/"):
             with self.subTest(path=path):

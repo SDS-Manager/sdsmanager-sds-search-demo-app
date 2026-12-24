@@ -33,7 +33,7 @@ class SDSService:
         return [schemas.ListSDSSchema(**el) for el in api_response]
 
     async def get_sds_details(
-        self, search: schemas.SDSDetailsBodySchema, fe: bool
+        self, search: schemas.SDSDetailsWithLabelBodySchema, fe: bool
     ) -> schemas.SDSDetailsWithHazardousSchema:
         api_response = await self.sds_api_client.get_sds_details(
             sds_id=search.sds_id,

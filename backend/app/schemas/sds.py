@@ -16,9 +16,11 @@ from app.utils import decrypt_to_number, encrypt_number, is_valid_uuid
 
 LABEL_LANGUAGE_DESCRIPTION = (
     "Language code of the label that the `label_generator` link opens "
-    "with, for example `fi`. It does not filter the SDSs. Without it, or "
-    "with a language that labels are not available in, the label uses its "
-    "default language."
+    "with, for example `fi`. Use the same codes as `language_code`, without "
+    "a region (`pt`, not `pt-BR`; `no` for Norwegian). It does not filter "
+    "the SDSs. Without it, or with a language that labels are not available "
+    "in, the link has no `label_language` and the label uses its default "
+    "language."
 )
 
 
@@ -280,9 +282,6 @@ class SDSDetailsBodySchema(BaseModel):
     sds_id: str | None
     pdf_md5: str | None
     language_code: str | None
-    label_language: str | None = Field(
-        None, description=LABEL_LANGUAGE_DESCRIPTION
-    )
 
     @validator("sds_id")
     def validate_sds_id(cls, value):
@@ -315,6 +314,12 @@ class SDSDetailsBodySchema(BaseModel):
                 )
 
         return value
+
+
+class SDSDetailsWithLabelBodySchema(SDSDetailsBodySchema):
+    label_language: str | None = Field(
+        None, description=LABEL_LANGUAGE_DESCRIPTION
+    )
 
 
 class MultipleSDSDetailsBodySchema(BaseModel):

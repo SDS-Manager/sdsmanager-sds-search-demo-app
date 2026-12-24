@@ -31,7 +31,7 @@ MAX_UPLOAD_FILES = 20
 @limiter.limit("5/minute")
 async def sds_details(
     request: Request,
-    search_body: schemas.SDSDetailsBodySchema = Body(...),
+    search_body: schemas.SDSDetailsWithLabelBodySchema = Body(...),
     sds_service: SDSService = sds_service_dependency,
     fe: bool = Query(False, description="Optional 'fe' parameter"),
 ):
