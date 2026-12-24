@@ -201,7 +201,8 @@ export default function SdsSearchDoc() {
     "language_code": "<string>",
     "search_type": "<string>",
     "order_by": "<string>",
-    "minimum_revision_date": "<string>"
+    "minimum_revision_date": "<string>",
+    "label_language": "<string>"
   }`}</code>
           </pre>
         </p>
@@ -257,6 +258,20 @@ export default function SdsSearchDoc() {
           <li>
             <strong>minimum_revision_date</strong>: Filters results to only
             include those revised after the specified date.
+          </li>
+          <li>
+            <strong>label_language</strong>: The language code of the label
+            that the <code style={styleCodeTag}>label_generator</code> link
+            opens with (e.g., <code style={styleCodeTag}>"fi"</code> for
+            Finnish). Use the same codes as{' '}
+            <code style={styleCodeTag}>language_code</code>, without a region
+            (<code style={styleCodeTag}>"pt"</code>, not{' '}
+            <code style={styleCodeTag}>"pt-BR"</code>;{' '}
+            <code style={styleCodeTag}>"no"</code> for Norwegian). It does not
+            filter the results. If omitted, or if labels are not available in
+            that language, the link has no{' '}
+            <code style={styleCodeTag}>label_language</code> and the label uses
+            its default language.
           </li>
         </ul>
 
@@ -389,7 +404,8 @@ export default function SdsSearchDoc() {
                 <code style={styleCodeTag}>{`{
   "sds_id": "<string>",
   "language_code": "<string>",
-  "pdf_md5": "<string>"
+  "pdf_md5": "<string>",
+  "label_language": "<string>"
 }`}</code>
               </pre>
             </p>
@@ -408,6 +424,20 @@ export default function SdsSearchDoc() {
           <li>
             <strong>pdf_md5</strong>: The MD5 hash of the PDF file associated
             with the SDS.
+          </li>
+          <li>
+            <strong>label_language</strong>: The language code of the label
+            that the <code style={styleCodeTag}>label_generator</code> link
+            opens with (e.g., <code style={styleCodeTag}>"fi"</code> for
+            Finnish). Use the same codes as{' '}
+            <code style={styleCodeTag}>language_code</code>, without a region
+            (<code style={styleCodeTag}>"pt"</code>, not{' '}
+            <code style={styleCodeTag}>"pt-BR"</code>;{' '}
+            <code style={styleCodeTag}>"no"</code> for Norwegian). It does not
+            select the SDS. If omitted, or if labels are not available in that
+            language, the link has no{' '}
+            <code style={styleCodeTag}>label_language</code> and the label uses
+            its default language.
           </li>
         </ul>
         <strong>Example Usage</strong>

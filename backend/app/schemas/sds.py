@@ -7,12 +7,21 @@ import uuid
 
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
-from pydantic import BaseModel, validator
+from pydantic import BaseModel, Field, validator
 from pydantic import ValidationError as PydanticValidationError
 from starlette import status
 
 from app.core.config import settings
 from app.utils import decrypt_to_number, encrypt_number, is_valid_uuid
+
+LABEL_LANGUAGE_DESCRIPTION = (
+    "Language code of the label that the `label_generator` link opens "
+    "with, for example `fi`. Use the same codes as `language_code`, without "
+    "a region (`pt`, not `pt-BR`; `no` for Norwegian). It does not filter "
+    "the SDSs. Without it, or with a language that labels are not available "
+    "in, the link has no `label_language` and the label uses its default "
+    "language."
+)
 
 
 class BaseSDSSchema(BaseModel):
@@ -207,6 +216,9 @@ class SearchSDSFilesBodySchema(BaseModel):
     order_by: str | None
     minimum_revision_date: str | None
     is_current_version: bool | None
+    label_language: str | None = Field(
+        None, description=LABEL_LANGUAGE_DESCRIPTION
+    )
 
     @validator("minimum_revision_date", pre=True)
     def validate_minimum_revision_date(cls, value):
@@ -229,6 +241,9 @@ class SDSDifLanguageVersionsBodySchema(BaseModel):
     pdf_md5: str | None
     language_code: str | None
     is_current_version: bool | None
+    label_language: str | None = Field(
+        None, description=LABEL_LANGUAGE_DESCRIPTION
+    )
 
     @validator("sds_id")
     def validate_sds_id(cls, value):
@@ -299,6 +314,12 @@ class SDSDetailsBodySchema(BaseModel):
                 )
 
         return value
+
+
+class SDSDetailsWithLabelBodySchema(SDSDetailsBodySchema):
+    label_language: str | None = Field(
+        None, description=LABEL_LANGUAGE_DESCRIPTION
+    )
 
 
 class MultipleSDSDetailsBodySchema(BaseModel):
